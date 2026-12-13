@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { SwipeArea, ZoomImage } from './gestures';
 import { useBack } from './back';
 import { DraftInput } from './TitleList';
@@ -70,6 +70,24 @@ const OrderScreen = ({ images, onSetImages, onReorder, onAdd, onNext, onFinish, 
     });
   };
 
+  // 고른 사진을 한 칸씩 올리거나 내리고, 화면이 그 사진을 따라간다
+  const [follow, setFollow] = useState(0);
+  const stepSelected = (dir) => {
+    const next = [...images];
+    const order = next.map((_, i) => i);
+    if (dir > 0) order.reverse();
+    for (const i of order) {
+      const to = i + dir;
+      if (to < 0 || to >= next.length) continue;
+      if (selected.has(next[i].id) && !selected.has(next[to].id)) [next[i], next[to]] = [next[to], next[i]];
+    }
+    onSetImages(next);
+    setFollow(f => f + 1);
+  };
+  useEffect(() => {
+    if (follow) document.querySelector('[data-picked]')?.scrollIntoView({ block: 'center' });
+  }, [follow]);
+
   // 번호를 눌러 한 번에 옮기기
   const moveTo = (idx) => {
     if (selected.size > 1 && selected.has(images[idx].id)) return moveSelected();
@@ -121,6 +139,12 @@ const OrderScreen = ({ images, onSetImages, onReorder, onAdd, onNext, onFinish, 
           </label>
           {images.length > 1 && <button onClick={split} className={toolClass}>✂ 앞부분 저장</button>}
         </div>
+        {mode === 'sort' && selected.size > 0 && selected.size < images.length && (
+          <div className="flex gap-2">
+            <button onClick={() => stepSelected(-1)} className="flex-1 py-3 rounded-lg bg-blue-600 text-white font-bold">▲ 위로</button>
+            <button onClick={() => stepSelected(1)} className="flex-1 py-3 rounded-lg bg-blue-600 text-white font-bold">▼ 아래로</button>
+          </div>
+        )}
         {selected.size > 0 && (
           <div className="flex gap-2 text-sm">
             {selected.size < images.length && <button onClick={moveSelected} className={toolClass}>고른 {selected.size}장 옮기기</button>}
@@ -171,7 +195,7 @@ const OrderScreen = ({ images, onSetImages, onReorder, onAdd, onNext, onFinish, 
         </>
       ) : (
         <div className="space-y-2 p-3">
-          <div className="text-xs text-gray-500">번호를 누르면 바로 옮겨요. 여러 장은 ○를 눌러 고른 뒤 위의 ‘옮기기’를 누르세요.</div>
+          <div className="text-xs text-gray-500">○로 고른 뒤 위의 ▲▼를 계속 누르면 그 사진이 따라 움직여요. 번호를 누르면 바로 옮겨요.</div>
           {images.map((img, idx) => (
             <div
               key={img.id}
@@ -184,7 +208,8 @@ const OrderScreen = ({ images, onSetImages, onReorder, onAdd, onNext, onFinish, 
                   setDragIndex(null);
                 }
               }}
-              className="bg-white p-2 rounded-lg shadow flex items-center gap-3 cursor-move"
+              data-picked={selected.has(img.id) ? '' : undefined}
+              className={`p-2 rounded-lg shadow flex items-center gap-3 cursor-move ${selected.has(img.id) ? 'bg-blue-100 ring-2 ring-blue-600' : 'bg-white'}`}
             >
               <button onClick={() => moveTo(idx)} aria-label={`${idx + 1}번 사진 옮길 번호 입력`} className="font-bold text-lg w-12 h-12 shrink-0 rounded-lg border-2 border-blue-600 text-blue-600">{idx + 1}</button>
               <img src={img.data} alt="" loading="lazy" decoding="async" onClick={() => setViewIndex(idx)} className="w-24 h-24 object-contain rounded bg-gray-100" />
