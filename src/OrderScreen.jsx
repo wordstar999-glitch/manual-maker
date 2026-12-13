@@ -119,27 +119,34 @@ const OrderScreen = ({ images, onSetImages, onReorder, onAdd, onNext, onFinish, 
   // 크게 볼 때 가로 화면으로 잠그기 (설치한 앱에서 동작)
   // TODO(verify:V17) 폰에서 가로 보기와 옮기기 버튼 배치 확인
   const [wideView, setWideView] = useState(false);
-  const isOpen = viewIndex !== null;
+  // 순서 옮기기: 선택한 화면과 바로 옆 화면 두 장만 크게 보며 ▲▼로 옮긴다
+  const [placing, setPlacing] = useState(null); // { id: 옮기는 사진, dir: 마지막으로 누른 방향 }
+  const movingIdx = placing ? images.findIndex(img => img.id === placing.id) : -1;
+  // 위로 옮길 때는 [앞 화면][선택], 아래로 옮길 때는 [선택][뒤 화면]. 끝에 닿으면 있는 쪽을 보여준다
+  const showAfter = movingIdx === 0 || (placing?.dir > 0 && movingIdx < images.length - 1);
+  const pair = movingIdx < 0 ? [] : showAfter ? [movingIdx, movingIdx + 1] : [movingIdx - 1, movingIdx];
+  const openPlace = (idx) => {
+    if (images.length < 2) return setViewIndex(idx);
+    setPlacing({ id: images[idx].id, dir: -1 });
+  };
+  const step = (dir) => {
+    const to = movingIdx + dir;
+    if (to < 0 || to >= images.length) return;
+    onReorder(movingIdx, to);
+    setPlacing({ ...placing, dir });
+  };
+  const closePlace = () => {
+    const id = placing.id;
+    setPlacing(null);
+    setTimeout(() => document.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: 'center' }), 100);
+  };
+  useBack(placing !== null, closePlace);
+  const isOpen = viewIndex !== null || placing !== null;
   useEffect(() => {
     if (!isOpen || !wideView) return;
     Promise.resolve(screen.orientation?.lock?.('landscape-primary')).catch(() => {});
     return () => { try { screen.orientation?.unlock?.(); } catch { /* 지원하지 않는 기기 */ } };
   }, [isOpen, wideView]);
-  const shift = (dir) => {
-    const to = viewIndex + dir;
-    if (to < 0 || to >= images.length) return;
-    onReorder(viewIndex, to);
-    setViewIndex(to);
-  };
-  // 옮기면서 위치를 가늠할 수 있게 앞뒤 사진을 양옆에 작게 보여준다. 누르면 그 사진으로 간다
-  const neighbor = (idx, label) => (
-    <button onClick={() => images[idx] && setViewIndex(idx)} className="w-1/6 landscape:w-auto landscape:flex-1 min-w-0 min-h-0 shrink-0 landscape:shrink flex flex-col items-center justify-center gap-1 text-white text-sm">
-      {images[idx] ? <>
-        <img src={images[idx].data} alt="" className="w-full max-h-[60%] landscape:max-h-none landscape:h-0 landscape:flex-1 object-contain landscape:border-0 border border-gray-500" />
-        <span>{label} {idx + 1}번</span>
-      </> : <span className="text-gray-500">{label} 없음</span>}
-    </button>
-  );
   const showNext = () => setViewIndex(Math.min(images.length - 1, viewIndex + 1));
   const showPrev = () => setViewIndex(Math.max(0, viewIndex - 1));
   const toolClass = 'flex-1 py-2 rounded-lg border border-blue-600 text-blue-600 bg-white';
@@ -222,7 +229,7 @@ const OrderScreen = ({ images, onSetImages, onReorder, onAdd, onNext, onFinish, 
         </>
       ) : (
         <div className="space-y-2 p-3">
-          <div className="text-xs text-gray-500">○로 고른 뒤 위의 ▲▼를 계속 누르면 그 사진이 따라 움직여요. 사진을 누르면 크게 보면서도 옮길 수 있어요.</div>
+          <div className="text-xs text-gray-500">○로 고른 뒤 위의 ▲▼를 계속 누르면 그 사진이 따라 움직여요. 사진을 누르면 옆 화면을 보면서 ▲▼로 옮길 수 있어요.</div>
           {images.map((img, idx) => (
             <div
               key={img.id}
@@ -235,11 +242,12 @@ const OrderScreen = ({ images, onSetImages, onReorder, onAdd, onNext, onFinish, 
                   setDragIndex(null);
                 }
               }}
+              data-id={img.id}
               data-picked={selected.has(img.id) ? '' : undefined}
               className={`p-2 rounded-lg shadow flex items-center gap-3 cursor-move ${selected.has(img.id) ? 'bg-blue-100 ring-2 ring-blue-600' : 'bg-white'}`}
             >
               <button onClick={() => moveTo(idx)} aria-label={`${idx + 1}번 사진 옮길 번호 입력`} className="font-bold text-lg w-12 h-12 shrink-0 rounded-lg border-2 border-blue-600 text-blue-600">{idx + 1}</button>
-              <img src={img.data} alt="" loading="lazy" decoding="async" onClick={() => setViewIndex(idx)} className="w-24 h-24 object-contain rounded bg-gray-100" />
+              <img src={img.data} alt="" loading="lazy" decoding="async" onClick={() => openPlace(idx)} className="w-24 h-24 object-contain rounded bg-gray-100" />
               <button
                 onClick={() => toggle(img.id)}
                 aria-label={`${idx + 1}번 사진 선택`}
@@ -275,37 +283,41 @@ const OrderScreen = ({ images, onSetImages, onReorder, onAdd, onNext, onFinish, 
         </div>
       )}
 
-      {viewing && (
-        <div className="fixed inset-0 z-20 bg-black flex flex-col landscape:flex-row">
-          <div className="flex-1 min-h-0 min-w-0 flex gap-1">
-            {bars && neighbor(viewIndex - 1, '앞')}
-            <ZoomImage key={viewing.id} vertical onTap={() => setBars(b => !b)} src={viewing.data} onNext={showNext} onPrev={showPrev} className={`flex-1 min-w-0 ${bars ? 'border-2 border-blue-500' : ''}`} imgClassName="w-full h-full object-contain" />
-            {bars && neighbor(viewIndex + 1, '뒤')}
+      {movingIdx >= 0 && (
+        <div className="fixed inset-0 z-20 bg-black text-white flex">
+          <div className="flex-1 min-w-0 min-h-0 flex gap-1">
+            {pair.map(idx => (
+              <div key={images[idx].id} className={`flex-1 min-w-0 min-h-0 flex flex-col border-4 ${idx === movingIdx ? 'border-blue-500' : 'border-transparent'}`}>
+                <ZoomImage vertical src={images[idx].data} onNext={() => {}} onPrev={() => {}} className="flex-1 min-h-0" imgClassName="w-full h-full object-contain" />
+                <div className={`text-center text-sm py-0.5 ${idx === movingIdx ? 'bg-blue-600 font-bold' : ''}`}>{idx + 1}번{idx === movingIdx ? ' (선택)' : ''}</div>
+              </div>
+            ))}
           </div>
-          {bars && (
-            <div className="shrink-0 p-2 space-y-2 text-white landscape:w-44 landscape:overflow-y-auto">
-              <div className="flex justify-between items-center gap-2">
-                <span className="font-bold text-lg whitespace-nowrap">{viewIndex + 1} / {images.length}</span>
-                <button onClick={() => setViewIndex(null)} className="bg-white text-black px-3 py-2 rounded-lg whitespace-nowrap">✕ 닫기</button>
-              </div>
-              <button onClick={() => setWideView(!wideView)} className="w-full py-2 border border-white rounded-lg">{wideView ? '세로로 보기' : '가로로 보기'}</button>
-              <div className="text-xs text-gray-300">순서 옮기기</div>
-              <div className="flex gap-2 landscape:flex-col">
-                <button onClick={() => shift(-1)} disabled={viewIndex === 0} className="flex-1 py-3 bg-blue-600 rounded-lg font-bold disabled:opacity-40">▲ 앞으로</button>
-                <button onClick={() => shift(1)} disabled={viewIndex === images.length - 1} className="flex-1 py-3 bg-blue-600 rounded-lg font-bold disabled:opacity-40">▼ 뒤로</button>
-                <button onClick={() => moveTo(viewIndex)} className="flex-1 py-3 border border-blue-400 rounded-lg">번호 지정</button>
-              </div>
-              <div className="text-xs text-gray-300">사진 넘겨 보기</div>
-              <div className="flex gap-2">
-                <button onClick={showPrev} className="flex-1 py-3 bg-gray-200 text-black rounded-lg">← 이전</button>
-                <button onClick={showNext} className="flex-1 py-3 bg-gray-200 text-black rounded-lg">다음 →</button>
-              </div>
-              <button onClick={() => remove(new Set([viewing.id]))} className="w-full py-2 bg-red-600 rounded-lg font-bold">삭제</button>
-              {history.length > 0 && (
-                <button onClick={undo} className="w-full py-2 border border-white rounded-lg">↩ 삭제 되돌리기</button>
-              )}
-            </div>
+          <div className="w-14 shrink-0 flex flex-col items-center justify-center gap-3 py-2">
+            <button onClick={closePlace} aria-label="닫기" className="w-12 h-10 bg-white text-black rounded-lg">✕</button>
+            <button onClick={() => step(-1)} disabled={movingIdx === 0} aria-label="위로 옮기기" className="w-12 h-14 bg-blue-600 rounded-lg text-xl disabled:opacity-40">▲</button>
+            <button onClick={() => step(1)} disabled={movingIdx === images.length - 1} aria-label="아래로 옮기기" className="w-12 h-14 bg-blue-600 rounded-lg text-xl disabled:opacity-40">▼</button>
+            <button onClick={() => setWideView(!wideView)} className="w-12 py-1 border border-white rounded-lg text-xs">{wideView ? '세로' : '가로'}</button>
+          </div>
+        </div>
+      )}
+
+      {viewing && (
+        <div className="fixed inset-0 z-20 bg-black flex flex-col">
+          {bars && <div className="flex justify-between items-center p-3 text-white">
+            <span>{viewIndex + 1} / {images.length}</span>
+            <button onClick={() => setViewIndex(null)} className="bg-white text-black px-4 py-2 rounded-lg">✕ 닫기</button>
+          </div>}
+          <ZoomImage key={viewing.id} vertical onTap={() => setBars(b => !b)} src={viewing.data} onNext={showNext} onPrev={showPrev} className="flex-1 min-h-0" imgClassName="w-full h-full object-contain" />
+          {bars && <><div className="flex gap-2 p-3">
+            <button onClick={showPrev} className="flex-1 py-3 bg-gray-200 rounded-lg">← 이전</button>
+            <button onClick={() => remove(new Set([viewing.id]))} className="flex-1 py-3 bg-red-600 text-white rounded-lg font-bold">삭제</button>
+            <button onClick={showNext} className="flex-1 py-3 bg-gray-200 rounded-lg">다음 →</button>
+          </div>
+          {history.length > 0 && (
+            <button onClick={undo} className="mx-3 mb-3 py-2 text-white border border-white rounded-lg">↩ 삭제 되돌리기</button>
           )}
+          </>}
         </div>
       )}
     </div>
