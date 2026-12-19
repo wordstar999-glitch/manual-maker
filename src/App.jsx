@@ -408,6 +408,7 @@ const App = () => {
         <div className="flex items-center gap-2 mb-1">
           <HelpMenu />
           <h1 className="font-bold text-lg">{tab === 'list' ? '매뉴얼 메이커' : '설정'}</h1>
+          <button onClick={() => setTab(tab === 'settings' ? 'list' : 'settings')} aria-label="설정" className={`ml-auto px-2 py-1 text-xl ${tab === 'settings' ? 'text-blue-600' : 'text-gray-500'}`}>⚙️</button>
         </div>
       </div>
 
@@ -492,9 +493,6 @@ const App = () => {
           새 매뉴얼
           <input type="file" accept="image/*" multiple onChange={handleImageSelect} className="hidden" />
         </label>
-        <button onClick={() => setTab('settings')} className={`flex-1 py-2 ${tab === 'settings' ? 'text-blue-600 font-bold' : 'text-gray-500'}`}>
-          <div className="text-xl">⚙️</div>설정
-        </button>
       </nav>
       </div>
     </div>
